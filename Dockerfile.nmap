@@ -1,0 +1,22 @@
+FROM debian:bullseye-slim
+
+# Install Nmap and common dependencies
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends \
+    nmap \
+    dnsutils \
+    iputils-ping \
+    net-tools \
+    && apt-get clean \
+    && rm -rf /var/lib/apt/lists/*
+
+# Create a non-root user
+RUN groupadd -r nmap && useradd -r -g nmap nmap
+USER nmap
+WORKDIR /home/nmap
+
+# Create reports directory
+RUN mkdir -p /home/nmap/reports
+
+# Set default command
+ENTRYPOINT ["nmap"]

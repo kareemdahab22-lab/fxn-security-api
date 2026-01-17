@@ -1,0 +1,12 @@
+FROM projectdiscovery/nuclei:latest
+
+# Update templates during build
+RUN nuclei -update-templates
+
+# Verify templates are installed
+RUN nuclei -tl 2>&1 | head -10 || echo "Templates installed"
+
+# Set working directory
+WORKDIR /app
+
+ENTRYPOINT ["nuclei"]

@@ -1,0 +1,203 @@
+services:
+  # Security API Service
+  security-api:
+    build: .
+    container_name: security-platform-api
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./reports:/app/reports
+      - ./patches:/app/patches
+      - ./logs:/app/logs
+      - ./nuclei-templates:/root/nuclei-templates
+      - /var/run/docker.sock:/var/run/docker.sock
+    environment:
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+      - ZAP_API_KEY=${ZAP_API_KEY:-changeme}
+      - ZAP_HOST=zaproxy
+      - ZAP_PORT=8080
+      - USE_MOCK_SCANNERS=false
+      - DOCKER_HOST=unix:///var/run/docker.sock
+    deploy:
+      resources:
+        limits:
+          cpus: '2'
+          memory: 2G
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    networks:
+      - security-network
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: [ "CMD", "curl", "-f", "http://localhost:8000/health" ]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  # Security Tools Containers
+  zaproxy:
+    image: zaproxy/zap-stable
+    container_name: zaproxy
+    ports:
+      - "8080:8080"
+      - "8090:8090"
+    environment:
+      - ZAP_PORT=8080
+      - ZAP_API_KEY=${ZAP_API_KEY:-changeme}
+      - ZAP_AUTH_PROXY=true
+      - ZAP_AUTH_PROXY_IPS=0.0.0.0/0
+      - ZAP_SPIDER_THREADS=10
+      - ZAP_AJAX_SPIDER_THREADS=5
+      - ZAP_SCANNER_THREADS=5
+      - ZAP_MAX_ALERT_THREADS=5
+      - ZAP_MAX_SCANS_IN_UI=10
+      - ZAP_DISABLE_CSRF_PROTECTION=true
+      - ZAP_AUTO_REGISTER=true
+      - ZAP_ALERT_FILTER=\Q127.0.0.1\E
+    volumes:
+      - ./zap-scripts:/home/zap/.ZAP/scripts/scripts/active
+      - ./zap-policies:/home/zap/.ZAP/policies
+      - ./zap:/home/zap/.ZAP/
+    entrypoint: [ "zap.sh", "-daemon", "-port", "8080", "-host", "0.0.0.0", "-config", "api.disablekey=true", "-config", "api.addrs.addr.name=.*", "-config", "api.addrs.addr.regex=true" ]
+    command: []
+    deploy:
+      resources:
+        limits:
+          cpus: '1.5'
+          memory: 4G
+    networks:
+      - security-network
+    restart: unless-stopped
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    healthcheck:
+      test: [ "CMD", "curl", "-f", "http://localhost:8080" ]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  nuclei:
+    image: projectdiscovery/nuclei:latest
+    # build removed
+    container_name: nuclei
+    volumes:
+      - ./nuclei-templates:/root/nuclei-templates
+      - ./reports:/app/reports
+    entrypoint: [ "sleep", "infinity" ]
+    deploy:
+      resources:
+        limits:
+          cpus: '1'
+          memory: 2G
+    networks:
+      - security-network
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped
+
+  nmap:
+    image: instrumentisto/nmap:latest
+    # build removed
+    container_name: nmap
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+    volumes:
+      - ./reports/nmap:/reports
+    entrypoint: [ "sleep", "infinity" ]
+    deploy:
+      resources:
+        limits:
+          cpus: '1'
+          memory: 1G
+    networks:
+      - security-network
+    restart: unless-stopped
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+  nikto:
+    image: frapsoft/nikto:latest
+    container_name: nikto
+    volumes:
+      - ./reports:/reports
+    entrypoint: [ "tail", "-f", "/dev/null" ]
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 512M
+    networks:
+      - security-network
+    restart: unless-stopped
+
+  trivy:
+    image: aquasec/trivy:latest
+    # build removed
+    container_name: trivy
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./reports/trivy:/reports
+    entrypoint: [ "sleep", "infinity" ]
+    deploy:
+      resources:
+        limits:
+          cpus: '1'
+          memory: 2G
+    networks:
+      - security-network
+    restart: unless-stopped
+
+  # Database and Cache
+  postgres:
+    image: postgres:15-alpine
+    container_name: security-db
+    environment:
+      - POSTGRES_DB=security_platform
+      - POSTGRES_USER=secadmin
+      - POSTGRES_PASSWORD=${DB_PASSWORD:-changeme123}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    networks:
+      - security-network
+    restart: unless-stopped
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U secadmin -d security_platform" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: security-cache
+    command: redis-server --requirepass ${REDIS_PASSWORD:-your_redis_password}
+    networks:
+      - security-network
+    restart: unless-stopped
+    healthcheck:
+      test: [ "CMD", "redis-cli", "ping" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+networks:
+  security-network:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.20.0.0/16
+          gateway: 172.20.0.1
+
+volumes:
+  postgres-data:
+    name: security-postgres-data
+
+  # Tool specific volumes for persistent storage
+  nuclei-templates:
+  zap-session:
+  wordlists:

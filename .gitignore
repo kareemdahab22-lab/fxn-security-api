@@ -1,0 +1,25 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+*.sqlite3
+*.log
+
+# Virtual environment
+.venv/
+env/
+venv/
+
+# VSCode
+.vscode/
+
+# Logs & reports
+logs/
+reports/
+scan_results/
+reporting/
+reports_nuclei/
+
+# Docker
+*.env

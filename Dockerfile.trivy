@@ -1,0 +1,26 @@
+FROM debian:bullseye-slim
+
+# Set environment variables
+ENV TRIVY_VERSION=0.50.1
+ENV TRIVY_DOWNLOAD_URL=https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz
+
+# Install dependencies and Trivy
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends \
+    wget \
+    ca-certificates \
+    && wget -qO- ${TRIVY_DOWNLOAD_URL} | tar -xz -C /usr/local/bin trivy \
+    && chmod +x /usr/local/bin/trivy \
+    && apt-get clean \
+    && rm -rf /var/lib/apt/lists/*
+
+# Create a non-root user
+RUN groupadd -r trivy && useradd -r -g trivy trivy
+USER trivy
+WORKDIR /home/trivy
+
+# Create reports directory
+RUN mkdir -p /home/trivy/reports
+
+# Set default command
+ENTRYPOINT ["trivy"]
